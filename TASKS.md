@@ -52,3 +52,4 @@
 | T-051 | 例行轮换 iDRAC 凭据 | 例行 | D-021 |
 
 关闭任务时把状态改为 Done + 日期，不删除行。
+| T-052 | 补 LICENSE 并声明许可：本仓库此前**公开却无 LICENSE**，法律上默认保留所有权利，他人不能合法使用或修改。已加 MIT（`Copyright (c) 2026 mi179`，与 `campusnet-guard`、`3x-ui-shadowrocket-compatible` 一致），并在 `pyproject.toml` 声明 `license = { text = "MIT" }`。 | Done 2026-09-06 | D-035 |
