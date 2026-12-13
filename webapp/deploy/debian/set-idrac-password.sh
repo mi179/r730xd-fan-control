@@ -20,6 +20,7 @@ chown 10001:10001 secrets/idrac_password
 chmod 0400 secrets/idrac_password
 
 echo '验证密码…'
+docker compose stop    # 容器地址固定，面板开着时临时容器拿不到它
 if ! docker compose run --rm --no-deps -T --entrypoint sh r730xd-fan-web -c \
     'IPMI_PASSWORD=$(cat /run/secrets/idrac_password) ipmitool -I lanplus -H "$IDRAC_HOST" -p "$IDRAC_IPMI_PORT" -U "$IDRAC_USER" -E chassis power status'; then
     echo 'IPMI 验证失败：面板没有启动。检查密码后重新运行本脚本。' >&2
