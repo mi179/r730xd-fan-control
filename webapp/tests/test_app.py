@@ -1786,5 +1786,190 @@ class TelemetryHistoryRangeTests(unittest.TestCase):
         self.assertEqual(len(data["samples"]), 3)
 
 
+class HotIpmi(FakeIpmi):
+    """Fake ipmitool whose CPU temperature the test controls."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.cpu_c: int | None = 40
+        self.inlet_c = 24
+        self.fail_auto = False
+
+    def run(self, config, arguments, timeout=None):
+        base = super().run(config, arguments, timeout)
+        if tuple(arguments) == ("sdr", "type", "Temperature"):
+            cpu = f"ok | 3.1 | {self.cpu_c} degrees C"
+            if self.cpu_c is None:
+                cpu = "ns | 3.2 | Disabled"
+            return CommandResult(
+                0,
+                f"Inlet Temp | 04h | ok | 7.1 | {self.inlet_c} degrees C\nTemp | 0Eh | {cpu}",
+                "",
+                0.01,
+            )
+        if tuple(arguments) == ("raw", "0x30", "0x30", "0x01", "0x01") and self.fail_auto:
+            return CommandResult(1, "", "boom", 0.01)
+        return base
+
+
+class OvertempGuardTests(unittest.TestCase):
+    AUTO = ("raw", "0x30", "0x30", "0x01", "0x01")
+
+    def make(self, state_path: str = "", **config):
+        ipmi = HotIpmi()
+        app = create_app(
+            {
+                "TESTING": True,
+                "SECRET_KEY": "test-secret-key",
+                "AUTH_MODE": "static",
+                "WEB_USERNAME": "admin",
+                "WEB_PASSWORD": "web-secret",
+                "WEB_PASSWORD_HASH": "",
+                "REQUIRE_ORIGIN": False,
+                "OVERTEMP_STATE_PATH": state_path,
+                **config,
+            },
+            ipmi_runner=ipmi,
+            redfish_get=FakeRedfish(fail=True),
+        )
+        backend = app.extensions["r730xd_backend"]
+        backend.state.config = configured_connection()
+        client = app.test_client()
+        login = client.post("/api/auth/login", json={"username": "admin", "password": "web-secret"})
+        headers = {"X-CSRF-Token": login.get_json()["data"]["csrf_token"]}
+        return ipmi, backend, client, headers
+
+    def sample(self, backend) -> None:
+        config, revision = backend.state.connection_snapshot()
+        backend._refresh_telemetry(config, revision)
+
+    def autos(self, ipmi) -> int:
+        return sum(1 for call in ipmi.calls if call[0] == self.AUTO)
+
+    def go_manual(self, client, headers):
+        client.post("/api/control/interlock", json={"enabled": True}, headers=headers)
+        return client.post("/api/control/manual", json={"confirmed": True}, headers=headers)
+
+    def test_two_consecutive_hot_samples_return_fans_to_automatic_and_latch(self) -> None:
+        ipmi, backend, client, headers = self.make()
+        self.assertEqual(self.go_manual(client, headers).status_code, 200)
+        ipmi.cpu_c = 76
+        self.sample(backend)
+        self.assertEqual(self.autos(ipmi), 0)
+        self.sample(backend)
+        self.assertEqual(self.autos(ipmi), 1)
+        status = client.get("/api/status").get_json()["data"]
+        self.assertTrue(status["overtemp"]["tripped"])
+        self.assertTrue(status["overtemp"]["trip"]["auto_confirmed"])
+        self.assertEqual(status["control"]["mode"], "auto")
+        ipmi.cpu_c = 40
+        self.sample(backend)
+        refused = self.go_manual(client, headers)
+        self.assertEqual(refused.status_code, 409)
+        self.assertEqual(refused.get_json()["error"]["code"], "overtemp_latched")
+        speed = client.post("/api/control/speed", json={"percent": 20}, headers=headers)
+        self.assertEqual(speed.status_code, 409)
+        ack = client.post("/api/control/overtemp/ack", json={"confirmed": True}, headers=headers)
+        self.assertEqual(ack.status_code, 200)
+        self.assertEqual(self.go_manual(client, headers).status_code, 200)
+
+    def test_hot_samples_must_be_consecutive_and_only_cpu_counts(self) -> None:
+        ipmi, backend, _client, _headers = self.make()
+        for cpu in (76, 75, 76):
+            ipmi.cpu_c = cpu
+            self.sample(backend)
+        ipmi.cpu_c, ipmi.inlet_c = 40, 90
+        self.sample(backend)
+        self.sample(backend)
+        self.assertEqual(self.autos(ipmi), 0)
+
+    def test_missing_cpu_reading_neither_crashes_nor_resets_the_count(self) -> None:
+        ipmi, backend, client, _headers = self.make()
+        ipmi.cpu_c = 80
+        self.sample(backend)
+        ipmi.cpu_c = None
+        self.sample(backend)
+        self.assertEqual(client.get("/api/status").get_json()["data"]["overtemp"]["cpu_sensors"], 0)
+        ipmi.cpu_c = 80
+        self.sample(backend)
+        self.assertEqual(self.autos(ipmi), 1)
+
+    def test_failed_command_is_retried_and_cannot_be_acknowledged(self) -> None:
+        ipmi, backend, client, headers = self.make()
+        ipmi.cpu_c, ipmi.fail_auto = 80, True
+        self.sample(backend)
+        self.sample(backend)
+        ack = client.post("/api/control/overtemp/ack", json={"confirmed": True}, headers=headers)
+        self.assertEqual(ack.status_code, 409)
+        ipmi.fail_auto = False
+        self.sample(backend)
+        self.assertEqual(self.autos(ipmi), 2)
+        self.assertTrue(backend.state.guard.public_dict()["trip"]["auto_confirmed"])
+
+    def test_latch_survives_restart_and_limit_is_configurable(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "overtemp.json")
+            ipmi, backend, _client, _headers = self.make(path, OVERTEMP_CPU_LIMIT_C=50.0)
+            ipmi.cpu_c = 51
+            self.sample(backend)
+            self.sample(backend)
+            self.assertEqual(self.autos(ipmi), 1)
+            _ipmi, _backend, client, headers = self.make(path)
+            self.assertEqual(self.go_manual(client, headers).status_code, 409)
+
+    def test_redfish_cpu_names_are_recognised(self) -> None:
+        _ipmi, backend, _client, _headers = self.make()
+        hot = [{"name": "CPU2 Temp", "celsius": 90}]
+        self.assertFalse(backend.state.guard.observe(hot))
+        self.assertTrue(backend.state.guard.observe(hot))
+
+
+class TelemetryPersistTests(unittest.TestCase):
+    def sample(self, offset_seconds: int) -> dict[str, Any]:
+        stamp = datetime.now(UTC) - timedelta(seconds=offset_seconds)
+        return {
+            "timestamp": stamp.isoformat(timespec="seconds").replace("+00:00", "Z"),
+            "max_temp_c": 40.0,
+            "avg_fan_rpm": 3000.0,
+            "power_watts": 100.0,
+            "source": "test",
+        }
+
+    def test_only_new_rows_reach_disk_and_survive_a_lost_working_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            disk = os.path.join(directory, "disk.db")
+            ram = os.path.join(directory, "ram", "t.db")
+            store = TelemetryStore(ram, persist_path=disk)
+            store.record(self.sample(60))
+            self.assertEqual(store.persist(), 1)
+            store.record(self.sample(30))
+            self.assertEqual(store.persist(), 1)
+            self.assertEqual(store.persist(), 0)
+            store.close()
+            shutil.rmtree(os.path.dirname(ram))
+            restored = TelemetryStore(ram, persist_path=disk)
+            self.assertEqual(restored.stats()["rows"], 2)
+            restored.close()
+
+    def test_persist_waits_for_its_interval_and_prunes_old_rows(self) -> None:
+        clock = [0.0]
+        with tempfile.TemporaryDirectory() as directory:
+            disk = os.path.join(directory, "disk.db")
+            ram = os.path.join(directory, "t.db")
+            old = TelemetryStore(ram, persist_path=disk, retention_days=60)
+            old.record(self.sample(40 * 86400))
+            old.close()
+            store = TelemetryStore(ram, persist_path=disk, monotonic=lambda: clock[0])
+            store.record(self.sample(5))
+            self.assertEqual(store.persist_if_due(), 0)
+            clock[0] = 3600.0
+            store.persist_if_due()
+            store.close()
+            os.remove(ram)
+            again = TelemetryStore(ram, persist_path=disk)
+            self.assertEqual(again.stats()["rows"], 1)
+            again.close()
+
+
 if __name__ == "__main__":
     unittest.main()

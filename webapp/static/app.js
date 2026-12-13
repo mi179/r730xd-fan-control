@@ -42,6 +42,9 @@
     alertBanner: $("alertBanner"),
     alertCount: $("alertCount"),
     alertList: $("alertList"),
+    overtempBanner: $("overtempBanner"),
+    overtempText: $("overtempText"),
+    overtempAckButton: $("overtempAckButton"),
     tabCountTemperature: $("tabCountTemperature"),
     tabCountFan: $("tabCountFan"),
     powerConsumed: $("powerConsumed"),
@@ -104,6 +107,7 @@
     configured: false,
     online: false,
     manual: false,
+    overtemp: false,
     interlock: false,
     speed: 10,
     actionBusy: false,
@@ -989,12 +993,38 @@
     if (telemetry?.error) {
       addLog("WARN", text(telemetry.error));
     }
+    renderOvertemp(payload?.overtemp);
     renderControlAvailability();
   }
 
+  function renderOvertemp(overtemp) {
+    const trip = overtemp?.tripped ? overtemp.trip || {} : null;
+    state.overtemp = Boolean(trip);
+    dom.overtempBanner.hidden = !trip;
+    dom.overtempAckButton.hidden = !trip || !state.authenticated;
+    if (!trip) return;
+    const reading = finite(trip.celsius);
+    dom.overtempText.textContent =
+      `${text(trip.sensor, "CPU")} ${reading === null ? "" : `${reading}°C`}（阈值 ${overtemp.limit_c}°C）。` +
+      (trip.auto_confirmed ? "风扇已交回 iDRAC 自动。" : "正在下发自动温控，尚未成功！");
+    dom.overtempAckButton.disabled = !trip.auto_confirmed || state.actionBusy;
+  }
+
+  async function acknowledgeOvertemp() {
+    if (!window.confirm("确认温度已经正常，允许再次手动控制风扇？")) return;
+    try {
+      await api("/api/control/overtemp/ack", { method: "POST", body: { confirmed: true } });
+      addLog("OK", "过温保护已确认");
+    } catch (error) {
+      addLog("ERROR", error.message);
+      toast(error.message, "error");
+    }
+    await refreshStatus({ quiet: true });
+  }
+
   function renderControlAvailability() {
-    const fanEnabled = state.authenticated && state.configured && state.manual && state.interlock && !state.actionBusy;
-    dom.manualModeButton.disabled = !state.authenticated || !state.configured || !state.interlock || state.actionBusy || state.manual;
+    const fanEnabled = state.authenticated && state.configured && state.manual && state.interlock && !state.actionBusy && !state.overtemp;
+    dom.manualModeButton.disabled = !state.authenticated || !state.configured || !state.interlock || state.actionBusy || state.manual || state.overtemp;
     dom.autoModeButton.disabled = !state.authenticated || !state.configured || state.actionBusy;
     dom.interlockToggle.disabled = !state.authenticated || !state.configured || state.actionBusy;
     dom.fanSlider.disabled = !fanEnabled;
@@ -1720,6 +1750,7 @@
     dom.interlockToggle.addEventListener("change", () => setInterlock(dom.interlockToggle.checked));
     dom.manualModeButton.addEventListener("click", () => setMode("manual"));
     dom.autoModeButton.addEventListener("click", () => setMode("auto"));
+    dom.overtempAckButton.addEventListener("click", acknowledgeOvertemp);
     dom.openConnectionButton.addEventListener("click", openConnectionDialog);
     dom.connectionForm.addEventListener("submit", saveConnection);
     dom.toggleConnectionPassword.addEventListener("click", () => {

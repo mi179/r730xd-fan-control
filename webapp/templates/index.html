@@ -22,6 +22,15 @@
   </header>
 
   <main class="shell">
+    <!-- Latched until an operator acknowledges it. -->
+    <section id="overtempBanner" class="alert-banner" role="alert" hidden>
+      <div class="alert-headline">
+        <strong>过温保护已触发</strong>
+        <span id="overtempText"></span>
+      </div>
+      <button id="overtempAckButton" class="button danger" type="button" hidden>我已检查，允许再次手动</button>
+    </section>
+
     <!-- Alerts take no space at all when nothing is wrong. -->
     <section id="alertBanner" class="alert-banner" role="alert" hidden>
       <div class="alert-headline">

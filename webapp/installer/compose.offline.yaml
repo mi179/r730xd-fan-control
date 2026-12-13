@@ -23,6 +23,14 @@ services:
       TELEMETRY_RETENTION_DAYS: "${TELEMETRY_RETENTION_DAYS:-30}"
       TELEMETRY_FLUSH_INTERVAL: "${TELEMETRY_FLUSH_INTERVAL:-60}"
       TELEMETRY_FLUSH_THRESHOLD: "${TELEMETRY_FLUSH_THRESHOLD:-20}"
+      # Set to keep TELEMETRY_DB_PATH on tmpfs and append new rows to disk.
+      TELEMETRY_PERSIST_PATH: "${TELEMETRY_PERSIST_PATH:-}"
+      TELEMETRY_PERSIST_INTERVAL: "${TELEMETRY_PERSIST_INTERVAL:-3600}"
+      # Any CPU above the limit on N consecutive samples returns the fans to
+      # iDRAC automatic control until an operator acknowledges it.
+      OVERTEMP_CPU_LIMIT_C: "${OVERTEMP_CPU_LIMIT_C:-75}"
+      OVERTEMP_SAMPLES: "${OVERTEMP_SAMPLES:-2}"
+      OVERTEMP_STATE_PATH: "${OVERTEMP_STATE_PATH:-/data/overtemp.json}"
       # Empty by design: MAC is the identity, the address is a lease (D-032).
       IDRAC_HOST: "${IDRAC_HOST:-}"
       IDRAC_MAC: "${IDRAC_MAC:?IDRAC_MAC must be set}"

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import atexit
 import hmac
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -505,8 +507,15 @@ class TelemetryStore:
         flush_interval: float = 60.0,
         flush_threshold: int = 20,
         monotonic: Callable[[], float] = time.monotonic,
+        persist_path: str = "",
+        persist_interval: float = 3600.0,
     ) -> None:
         self.path = path
+        # Optional second copy on durable storage. `path` can then live on
+        # tmpfs (spares eMMC); only rows not yet on disk are appended.
+        self.persist_path = persist_path
+        self.persist_interval = max(60.0, float(persist_interval))
+        self._last_persist = monotonic()
         self.retention_days = max(1, int(retention_days))
         self.flush_interval = max(1.0, float(flush_interval))
         self.flush_threshold = max(1, int(flush_threshold))
@@ -523,6 +532,7 @@ class TelemetryStore:
     def _open(self) -> None:
         try:
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+            self._restore_working_copy()
             connection = sqlite3.connect(
                 self.path, check_same_thread=False, timeout=5.0
             )
@@ -542,6 +552,70 @@ class TelemetryStore:
         self._connection = connection
         self.enabled = True
         self.error = None
+
+    def _restore_working_copy(self) -> None:
+        if not self.persist_path or Path(self.path).exists():
+            return
+        if not Path(self.persist_path).exists():
+            return
+        source = sqlite3.connect(self.persist_path, timeout=5.0)
+        try:
+            target = sqlite3.connect(self.path, timeout=5.0)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+        finally:
+            source.close()
+
+    def persist_if_due(self) -> int:
+        if self._monotonic() - self._last_persist < self.persist_interval:
+            return 0
+        return self.persist()
+
+    def persist(self) -> int:
+        """Append rows missing from the durable copy and prune it."""
+
+        if not self.enabled or not self.persist_path:
+            return 0
+        self.flush()
+        columns = "observed_at, max_temp_c, avg_fan_rpm, power_watts, source"
+        cutoff = (
+            datetime.now(UTC) - timedelta(days=self.retention_days)
+        ).isoformat(timespec="seconds").replace("+00:00", "Z")
+        with self._lock:
+            self._last_persist = self._monotonic()
+            connection = self._connection
+            if connection is None:
+                return 0
+            try:
+                Path(self.persist_path).parent.mkdir(parents=True, exist_ok=True)
+                connection.execute("ATTACH DATABASE ? AS disk", (self.persist_path,))
+                try:
+                    connection.execute(
+                        "CREATE TABLE IF NOT EXISTS disk.telemetry_sample ("
+                        " observed_at TEXT PRIMARY KEY, max_temp_c REAL,"
+                        " avg_fan_rpm REAL, power_watts REAL, source TEXT)"
+                    )
+                    written = connection.execute(
+                        f"INSERT INTO disk.telemetry_sample ({columns})"
+                        f" SELECT {columns} FROM main.telemetry_sample"
+                        " WHERE observed_at NOT IN"
+                        " (SELECT observed_at FROM disk.telemetry_sample)"
+                    ).rowcount
+                    connection.execute(
+                        "DELETE FROM disk.telemetry_sample WHERE observed_at < ?",
+                        (cutoff,),
+                    )
+                    connection.commit()
+                finally:
+                    if connection.in_transaction:
+                        connection.rollback()
+                    connection.execute("DETACH DATABASE disk")
+            except (sqlite3.Error, OSError) as exc:
+                self.error = f"{type(exc).__name__}: {exc}"
+                return 0
+        return written
 
     def record(self, sample: Mapping[str, Any]) -> None:
         if not self.enabled:
@@ -679,11 +753,129 @@ class TelemetryStore:
 
     def close(self) -> None:
         self.flush()
+        self.persist()
         with self._lock:
             if self._connection is not None:
                 self._connection.close()
                 self._connection = None
             self.enabled = False
+
+
+def _is_cpu_temperature(item: Mapping[str, Any]) -> bool:
+    name = str(item.get("name") or "").strip().casefold()
+    if "cpu" in name:
+        return True
+    # iDRAC8 over IPMI calls both CPU probes just "Temp"; entity 3.x is
+    # "processor" in the IPMI entity table.
+    return name == "temp" and str(item.get("entity") or "").startswith("3.")
+
+
+class OvertempGuard:
+    """Latch when a CPU stays hot, so fans go back to iDRAC automatic control.
+
+    Any CPU above the limit on `samples` consecutive readings trips it. A
+    reading without any CPU temperature leaves the count unchanged. The latch
+    survives restarts and is cleared only by an explicit acknowledgement.
+    """
+
+    def __init__(
+        self, limit_c: float = 75.0, samples: int = 2, state_path: str = ""
+    ) -> None:
+        self.limit_c = float(limit_c)
+        self.samples = max(1, int(samples))
+        self.state_path = state_path
+        self._lock = threading.Lock()
+        self._hot_count = 0
+        self._cpu_sensors = 0
+        self._max_cpu_c: float | None = None
+        self._trip: dict[str, Any] | None = None
+        self._load()
+
+    def _load(self) -> None:
+        if not self.state_path or not Path(self.state_path).exists():
+            return
+        try:
+            saved = json.loads(Path(self.state_path).read_text(encoding="utf-8"))
+            trip = saved.get("trip")
+            self._trip = dict(trip) if trip else None
+        except (OSError, ValueError, AttributeError, TypeError):
+            # Unreadable state: fail closed, the operator has to acknowledge.
+            self._trip = {
+                "at": _utc_now(),
+                "sensor": "状态文件损坏",
+                "celsius": None,
+                "auto_confirmed": False,
+            }
+
+    def _save(self) -> None:
+        if not self.state_path:
+            return
+        try:
+            target = Path(self.state_path)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_name(target.name + ".tmp")
+            temporary.write_text(json.dumps({"trip": self._trip}), encoding="utf-8")
+            os.replace(temporary, target)
+        except OSError:
+            pass  # The in-memory latch still holds.
+
+    @property
+    def tripped(self) -> bool:
+        with self._lock:
+            return self._trip is not None
+
+    def observe(self, temperatures: Sequence[Mapping[str, Any]]) -> bool:
+        """Return True while the "back to automatic" command still has to be sent."""
+
+        readings = [
+            (value, str(item.get("name") or "CPU"))
+            for item in temperatures
+            if isinstance(item, Mapping) and _is_cpu_temperature(item)
+            for value in [_number(item.get("celsius"))]
+            if value is not None
+        ]
+        with self._lock:
+            self._cpu_sensors = len(readings)
+            self._max_cpu_c = max(readings)[0] if readings else None
+            if readings:
+                value, sensor = max(readings)
+                self._hot_count = self._hot_count + 1 if value > self.limit_c else 0
+                if self._trip is None and self._hot_count >= self.samples:
+                    self._trip = {
+                        "at": _utc_now(),
+                        "sensor": sensor,
+                        "celsius": value,
+                        "auto_confirmed": False,
+                    }
+                    self._save()
+            return self._trip is not None and not self._trip.get("auto_confirmed")
+
+    def confirm_auto(self) -> None:
+        with self._lock:
+            if self._trip is not None:
+                self._trip["auto_confirmed"] = True
+                self._save()
+
+    def acknowledge(self) -> None:
+        with self._lock:
+            if self._trip is not None and not self._trip.get("auto_confirmed"):
+                raise ApiError(
+                    409, "overtemp_auto_pending", "自动温控指令还没下发成功，暂时不能确认"
+                )
+            self._trip = None
+            self._hot_count = 0
+            self._save()
+
+    def public_dict(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "tripped": self._trip is not None,
+                "trip": dict(self._trip) if self._trip else None,
+                "limit_c": self.limit_c,
+                "samples": self.samples,
+                "cpu_sensors": self._cpu_sensors,
+                "max_cpu_c": self._max_cpu_c,
+            }
 
 
 class RuntimeState:
@@ -695,8 +887,10 @@ class RuntimeState:
         cache_ttl: float,
         history_max_samples: int = 90,
         store: TelemetryStore | None = None,
+        guard: OvertempGuard | None = None,
     ) -> None:
         self.store = store
+        self.guard = guard or OvertempGuard()
         self.lock = threading.RLock()
         self.control_lock = threading.RLock()
         self.config = config
@@ -1051,10 +1245,35 @@ class Backend:
                     self.state.history.append(sample)
                 self.state.telemetry_error = error
             self.state.telemetry_refreshing = False
+        if sample is not None:
+            self.enforce_overtemp(config, result)
         # Persist outside the state lock: flushing can touch the disk, and the
         # dashboard must never block behind it.
         if sample is not None and self.state.store is not None:
             self.state.store.record(sample)
+
+    def enforce_overtemp(
+        self, config: ConnectionConfig, telemetry: Mapping[str, Any]
+    ) -> None:
+        with self.state.control_lock:
+            if not self.state.guard.observe(telemetry.get("temperatures") or []):
+                return
+            with self.state.lock:
+                self.state.safety_unlocked = False
+            try:
+                result = self.ipmi.run(config, AUTO_MODE_RAW, timeout=12)
+            except ApiError:
+                return  # Still pending: retried on the next sample.
+            if not result.ok:
+                return
+            self.state.guard.confirm_auto()
+            with self.state.lock:
+                self.state.mode = "auto"
+                self.state.percent = None
+
+    def _refuse_when_latched(self) -> None:
+        if self.state.guard.tripped:
+            raise ApiError(409, "overtemp_latched", "过温保护已触发，请先在页面上手动确认")
 
     def start_deep_scan(self) -> dict[str, Any]:
         config, revision = self.refresh_endpoint(require_verified=True)
@@ -1451,6 +1670,7 @@ def _record_to_summary(record: Mapping[str, Any]) -> dict[str, Any] | None:
     if category == "temperature":
         return {
             "name": record["name"],
+            "entity": record.get("entity", ""),
             "celsius": _extract_reading_number(str(record.get("reading", ""))),
             "status": record.get("status", "unknown"),
         }
@@ -1669,6 +1889,13 @@ def create_app(
         TELEMETRY_RETENTION_DAYS=int(os.getenv("TELEMETRY_RETENTION_DAYS", "30")),
         TELEMETRY_FLUSH_INTERVAL=float(os.getenv("TELEMETRY_FLUSH_INTERVAL", "60")),
         TELEMETRY_FLUSH_THRESHOLD=int(os.getenv("TELEMETRY_FLUSH_THRESHOLD", "20")),
+        TELEMETRY_PERSIST_PATH=os.getenv("TELEMETRY_PERSIST_PATH", ""),
+        TELEMETRY_PERSIST_INTERVAL=float(
+            os.getenv("TELEMETRY_PERSIST_INTERVAL", "3600")
+        ),
+        OVERTEMP_CPU_LIMIT_C=float(os.getenv("OVERTEMP_CPU_LIMIT_C", "75")),
+        OVERTEMP_SAMPLES=int(os.getenv("OVERTEMP_SAMPLES", "2")),
+        OVERTEMP_STATE_PATH=os.getenv("OVERTEMP_STATE_PATH", ""),
         # Floor on how often an anonymous visitor may start an SDR walk.
         DEEP_SCAN_MIN_INTERVAL=float(os.getenv("DEEP_SCAN_MIN_INTERVAL", "60")),
         TESTING=False,
@@ -1717,14 +1944,23 @@ def create_app(
             retention_days=int(app.config["TELEMETRY_RETENTION_DAYS"]),
             flush_interval=float(app.config["TELEMETRY_FLUSH_INTERVAL"]),
             flush_threshold=int(app.config["TELEMETRY_FLUSH_THRESHOLD"]),
+            persist_path=str(app.config.get("TELEMETRY_PERSIST_PATH") or "").strip(),
+            persist_interval=float(app.config["TELEMETRY_PERSIST_INTERVAL"]),
         )
         app.extensions["telemetry_store"] = store
+        if store.persist_path and not app.config["TESTING"]:
+            atexit.register(store.close)
 
     state = RuntimeState(
         _initial_connection(),
         float(app.config["TELEMETRY_CACHE_TTL"]),
         int(app.config["HISTORY_MAX_SAMPLES"]),
         store=store,
+        guard=OvertempGuard(
+            float(app.config["OVERTEMP_CPU_LIMIT_C"]),
+            int(app.config["OVERTEMP_SAMPLES"]),
+            str(app.config.get("OVERTEMP_STATE_PATH") or "").strip(),
+        ),
     )
     backend = Backend(
         state,
@@ -2038,6 +2274,7 @@ def create_app(
             {
                 "connection": connection,
                 "control": state.control_public(),
+                "overtemp": state.guard.public_dict(),
                 "telemetry": telemetry_status,
             }
         )
@@ -2080,6 +2317,7 @@ def create_app(
         if payload.get("confirmed") is not True:
             raise ApiError(400, "confirmation_required", "必须明确确认启用手动温控")
         with state.control_lock:
+            backend._refuse_when_latched()
             backend.refresh_endpoint(require_verified=True)
             with state.lock:
                 if not state.safety_unlocked:
@@ -2107,6 +2345,15 @@ def create_app(
                 state.percent = None
         return _json_ok({"control": state.control_public()})
 
+    @app.post("/api/control/overtemp/ack")
+    @login_required
+    def acknowledge_overtemp():
+        if _request_json().get("confirmed") is not True:
+            raise ApiError(400, "confirmation_required", "必须明确确认")
+        with state.control_lock:
+            state.guard.acknowledge()
+        return _json_ok({"overtemp": state.guard.public_dict()})
+
     @app.post("/api/control/speed")
     @login_required
     def set_speed():
@@ -2118,6 +2365,7 @@ def create_app(
         if not 5 <= percent <= 100:
             raise ApiError(400, "invalid_speed", "风扇百分比必须为 5-100 的整数")
         with state.control_lock:
+            backend._refuse_when_latched()
             backend.refresh_endpoint(require_verified=True)
             with state.lock:
                 if not state.safety_unlocked:
@@ -2267,6 +2515,8 @@ def create_app(
             while True:
                 try:
                     backend.request_telemetry()
+                    if store is not None:
+                        store.persist_if_due()
                 except Exception:
                     # Detailed, password-redacted failures are already kept in
                     # RuntimeState by the refresh worker for authenticated users.
