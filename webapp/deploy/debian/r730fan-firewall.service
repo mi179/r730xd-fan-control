@@ -1,0 +1,11 @@
+[Unit]
+Description=Egress limits for the r730xd fan web container
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/r730fan-firewall
+
+[Install]
+WantedBy=multi-user.target

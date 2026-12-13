@@ -1,0 +1,32 @@
+#!/bin/sh
+# 限制面板容器（网桥 br-r730fan）能访问的目标。可重复执行。
+# 安装到 /usr/local/sbin/r730fan-firewall，iDRAC 地址从 .env 读取。
+set -eu
+
+BR=br-r730fan
+ENV_FILE=${R730FAN_ENV_FILE:-/opt/r730xd-fan-web-src/webapp/.env}
+IDRAC=$(sed -n 's/^IDRAC_HOST=//p' "$ENV_FILE")
+[ -n "$IDRAC" ] || { echo "IDRAC_HOST missing in $ENV_FILE" >&2; exit 1; }
+
+# 一、转发方向：容器 -> 其他机器
+iptables -N DOCKER-USER 2>/dev/null || true    # Docker 还没启动时先建链，之后 Docker 沿用
+iptables -N R730FAN-FWD 2>/dev/null || true    # 本项目自己的子链
+iptables -F R730FAN-FWD                        # 只清自己的子链
+iptables -A R730FAN-FWD -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN  # 回包（浏览器访问面板的应答）
+iptables -A R730FAN-FWD -d "$IDRAC" -p tcp --dport 443 -j RETURN              # Redfish
+iptables -A R730FAN-FWD -d "$IDRAC" -p udp --dport 623 -j RETURN              # IPMI
+iptables -A R730FAN-FWD -j REJECT              # 其余全部拒绝
+iptables -C DOCKER-USER -i "$BR" -j R730FAN-FWD 2>/dev/null \
+    || iptables -I DOCKER-USER 1 -i "$BR" -j R730FAN-FWD                      # 只匹配本网桥
+
+# 二、本机方向：容器 -> Docker 宿主机
+iptables -N R730FAN-IN 2>/dev/null || true
+iptables -F R730FAN-IN
+iptables -A R730FAN-IN -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN   # 宿主机主动连容器的回包
+iptables -A R730FAN-IN -j REJECT               # 容器不得主动访问宿主机（含 SSH）
+iptables -C INPUT -i "$BR" -j R730FAN-IN 2>/dev/null \
+    || iptables -I INPUT 1 -i "$BR" -j R730FAN-IN
+
+# 三、面板不需要 IPv6
+ip6tables -C INPUT -i "$BR" -j DROP 2>/dev/null || ip6tables -I INPUT 1 -i "$BR" -j DROP
+ip6tables -C FORWARD -i "$BR" -j DROP 2>/dev/null || ip6tables -I FORWARD 1 -i "$BR" -j DROP

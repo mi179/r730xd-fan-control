@@ -1,0 +1,20 @@
+# 复制到 webapp/ 下使用（Debian/Armbian 主机，系统盘是 eMMC）。
+services:
+  r730xd-fan-web:
+    image: r730xd-fan-web:0.4.1-arm64-guard
+    pull_policy: never
+    # 不写访问日志：健康检查和页面轮询会一直刷，只保留错误日志。
+    command:
+      - gunicorn
+      - --bind=0.0.0.0:8080
+      - --workers=1
+      - --threads=4
+      - --timeout=60
+      - --error-logfile=-
+      - app:app
+    # 趋势库的工作副本放内存；.env 里用 TELEMETRY_PERSIST_PATH 定期落盘。
+    tmpfs:
+      - /run/telemetry:rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=0700
+    # 容器日志进 journald，不在 eMMC 上写 json 日志文件。
+    logging:
+      driver: journald
