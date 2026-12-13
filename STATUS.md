@@ -2,6 +2,14 @@
 
 Last updated: 2026-08-20（外部审计已处理并合并回主线；22 个提交已 push，CI 全绿）
 
+## 2026-12-13：迁到老家 arm64 小主机（进行中，分支 `feat/overtemp-guard`，未推送）
+
+- 过温保护（D-036）和 tmpfs 增量落盘（D-037）已写好；部署件在 `webapp/deploy/debian/`（D-038）。
+- 面板已在小主机上启动，端口 8088，**还没填 iDRAC 密码**，所以没有连 iDRAC。
+- 下一步：业主在小主机上运行 `sh webapp/deploy/debian/set-idrac-password.sh`，然后做 T-054 验收；
+  验收通过后，再把虚拟化宿主上旧软路由虚拟机的开机自启关掉。
+- T-051：例行轮换 iDRAC 凭据。
+
 ## Where we are
 
 **两种交付形态均已发布可用。** 桌面一体版 `R730xdFanConsole-AllInOne-v0.4.1.exe`

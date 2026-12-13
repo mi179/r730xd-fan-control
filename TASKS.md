@@ -53,6 +53,6 @@
 
 关闭任务时把状态改为 Done + 日期，不删除行。
 | T-052 | 补 LICENSE 并声明许可：本仓库此前**公开却无 LICENSE**，法律上默认保留所有权利，他人不能合法使用或修改。已加 MIT（`Copyright (c) 2026 mi179`，与 `campusnet-guard`、`3x-ui-shadowrocket-compatible` 一致），并在 `pyproject.toml` 声明 `license = { text = "MIT" }`。 | Done 2026-09-06 | D-035 |
-| T-053 | Web 版迁到老家 arm64 小主机：部署、容器出站限制走 `DOCKER-USER` 链（只放行 iDRAC 的 TCP 443 / UDP 623）、趋势库放 tmpfs、密码由业主在目标机上输入 | 暂停：等宿主只读体检结论和业主确认后继续 | D-036 D-037 E-052 |
+| T-053 | Web 版迁到老家 arm64 小主机：部署、容器出站限制走 `DOCKER-USER` 链（只放行 iDRAC 的 TCP 443 / UDP 623）、趋势库放 tmpfs、密码由业主在目标机上输入 | 已部署并启动（尚未填密码，不连 iDRAC）：等业主在目标机运行 `webapp/deploy/debian/set-idrac-password.sh`，随后做 T-054 | D-036 D-037 D-038 E-053 |
 | T-054 | 实机验收：服务器关机时面板可打开且不崩；开机时读到温度/转速、手动下发生效、假数据触发过温保护后确认切回自动；核对 Redfish 的 CPU 传感器名能被识别（`/api/status` 的 `overtemp.cpu_sensors` 应为 2） | Open | T-053 |
 | T-055 | 过温保护是新功能，Web 版号要不要升到 0.5.0（`webapp/installer/VERSION` 及镜像标签），由业主定 | Open | D-013 D-036 |
