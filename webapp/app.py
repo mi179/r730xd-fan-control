@@ -689,8 +689,10 @@ class TelemetryStore:
         if not self.enabled:
             return []
         self.flush()
+        now = datetime.now(UTC)
+        end = now.isoformat(timespec="seconds").replace("+00:00", "Z")
         start = (
-            datetime.now(UTC) - timedelta(seconds=max(60, int(seconds)))
+            now - timedelta(seconds=max(60, int(seconds)))
         ).isoformat(timespec="seconds").replace("+00:00", "Z")
         bucket = max(1, int(seconds) // max(1, int(limit)))
         with self._lock:
@@ -709,10 +711,11 @@ class TelemetryStore:
                     "  AVG(power_watts) AS power_watts,"
                     "  MAX(source) AS source"
                     " FROM telemetry_sample"
-                    " WHERE observed_at >= ?"
+                    # Ignore clock jumps before aggregation, preserving the source rows.
+                    " WHERE observed_at BETWEEN ? AND ?"
                     " GROUP BY CAST(strftime('%s', observed_at) AS INTEGER) / ?"
                     " ORDER BY observed_at",
-                    (start, bucket),
+                    (start, end, bucket),
                 )
                 rows = cursor.fetchall()
             except sqlite3.Error as exc:
@@ -2406,8 +2409,13 @@ def create_app(
 
     @app.get("/api/telemetry/history")
     def telemetry_history():
+        now = datetime.now(UTC)
+        end = now.isoformat(timespec="seconds").replace("+00:00", "Z")
         with state.lock:
-            memory_samples = [dict(sample) for sample in state.history]
+            memory_samples = [
+                dict(sample) for sample in state.history
+                if str(sample.get("timestamp") or "") <= end
+            ]
 
         requested = request.args.get("range", "").strip().casefold()
         samples = memory_samples
@@ -2421,7 +2429,7 @@ def create_app(
                 )
             window = HISTORY_RANGES[requested]
             cutoff = (
-                datetime.now(UTC) - timedelta(seconds=window)
+                now - timedelta(seconds=window)
             ).isoformat(timespec="seconds").replace("+00:00", "Z")
             recent_memory = [
                 sample

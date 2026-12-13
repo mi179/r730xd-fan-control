@@ -1766,6 +1766,21 @@ class TelemetryHistoryRangeTests(unittest.TestCase):
         # current/previous must stay on live samples, not bucket averages.
         self.assertEqual(ranged["current"], default["current"])
 
+    def test_future_rows_excluded_from_charts_but_preserved_in_storage(self) -> None:
+        app = self._app(":memory:")
+        self._feed(app, 2)
+        future = {"timestamp": TelemetryStoreTests._stamp(-86400), "max_temp_c": 99.0}
+        store = app.extensions["telemetry_store"]
+        store.record(future)
+        app.extensions["r730xd_backend"].state.history.append(future)
+        client = app.test_client()
+        for query in ("", "?range=5m", "?range=7d"):
+            data = client.get("/api/telemetry/history" + query).get_json()["data"]
+            self.assertTrue(data["samples"])
+            self.assertEqual(data["current"]["max_temp_c"], 51)
+            self.assertLess(max(row["max_temp_c"] for row in data["samples"]), 99)
+        self.assertEqual(store.stats()["rows"], 3)
+
     def test_unknown_range_is_rejected(self) -> None:
         directory = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, directory, True)
