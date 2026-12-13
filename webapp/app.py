@@ -814,7 +814,11 @@ class OvertempGuard:
             target = Path(self.state_path)
             target.parent.mkdir(parents=True, exist_ok=True)
             temporary = target.with_name(target.name + ".tmp")
-            temporary.write_text(json.dumps({"trip": self._trip}), encoding="utf-8")
+            with open(temporary, "w", encoding="utf-8") as handle:
+                json.dump({"trip": self._trip}, handle)
+                handle.flush()
+                # Hosts with long commit intervals would otherwise lose the latch.
+                os.fsync(handle.fileno())
             os.replace(temporary, target)
         except OSError:
             pass  # The in-memory latch still holds.
