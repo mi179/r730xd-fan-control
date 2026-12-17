@@ -74,13 +74,16 @@ Web 实例或 iDRAC，最后一个是不接触硬件的本地预览。**它们�
   命令只记录不执行。
 - **会不会连真机**：不会。脚本文件头明确写着不接触任何硬件，控制命令会被吞掉。
 - **是不是只读**：本地预览不存在真机只读问题；假后端不会发出真实写操作。
-- **参数与环境变量**：支持 `--port`（默认 `8099`）和 `--alerts`（让 `Exhaust Temp`
-  报 Warning 以检查告警横幅）。不需要预先设置环境变量；脚本直接填入一次性演示
-  配置，并覆盖继承来的 `IDRAC_HOST` / `IDRAC_USER` / `IDRAC_PASSWORD` /
-  `IDRAC_MAC`，不会读取 `.env` 或真实配置。
+- **参数与环境变量**：支持 `--port`（默认 `18671`）和 `--alerts`（让 `Exhaust Temp`
+  报 Warning 以检查告警横幅）。不需要预先设置环境变量。脚本强制覆盖继承来的
+  `IDRAC_HOST` / `IDRAC_USER` / `IDRAC_PASSWORD` / `IDRAC_MAC` 和
+  `TELEMETRY_DB_PATH`；其余变量（`FLASK_SECRET_KEY`、`AUTH_MODE`、
+  `REQUIRE_ORIGIN`、`TELEMETRY_*` 采样与落盘参数、`HISTORY_MAX_SAMPLES`）只是
+  `setdefault`，shell 里已有同名变量时会沿用外部值。
   - 预览只注入本地管理的单播假 MAC `02:00:5e:00:53:01` 与假地址
     `192.168.56.10`，通过 `create_app(mac_discovery=...)` 传入一个
-    `MacAddressDiscovery`：本地假 ARP 行放在系统临时目录，scanner 是返回假地址
+    `MacAddressDiscovery`：每次运行用 `mkdtemp` 新建一个 0700 私有临时目录，
+    假 ARP 文件（独占创建、0600）和遥测库都放在里面，scanner 是返回假地址
     的纯本地桩，**不打开任何 socket、不读宿主 ARP 表、不发 RMCP 探测**，但身份
     校验仍走 `resolve()` 的真实精确 MAC 匹配路径。
   - `webapp/app.py` 的正式 `IDRAC_MAC` 门禁未改动。
@@ -91,8 +94,8 @@ Web 实例或 iDRAC，最后一个是不接触硬件的本地预览。**它们�
   `root` / `devpassword` 解锁。这些值只用于本机假后端。
 - **怎么运行**：
   ```bash
-  python3 tools/live/dev_preview.py --port 18601 --alerts
+  python3 tools/live/dev_preview.py --alerts
   ```
-  然后打开 `http://127.0.0.1:18601`。
+  然后打开 `http://127.0.0.1:18671`。端口被占用时用 `--port` 换一个。
 - **为什么不能放进 CI**：它是交互式本地预览，会启动常驻 Flask 开发服务器等待人工
   查看，没有断言和退出条件；不是自动化测试。
