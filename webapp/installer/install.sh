@@ -213,6 +213,8 @@ cleanup() {
 trap cleanup 0
 trap 'exit 130' 1 2 15
 
+[ -f /etc/openwrt_release ] || die "this installer only supports OpenWrt/ImmortalWrt"
+
 command -v flock >/dev/null 2>&1 || die "flock is required"
 exec 9>"$LOCK_FILE"
 flock -n 9 || die "another installer instance is running"
@@ -222,7 +224,6 @@ for command_name in docker uci fw4 sha256sum gzip awk sed grep ip wget tar base6
 done
 
 [ "$(id -u)" = "0" ] || die "run this installer as root"
-[ -f /etc/openwrt_release ] || die "this installer only supports OpenWrt/ImmortalWrt"
 case "$(uname -m)" in
     x86_64|amd64) ;;
     *) die "offline image is linux/amd64; current architecture is $(uname -m)" ;;
