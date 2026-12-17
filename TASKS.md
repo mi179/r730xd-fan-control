@@ -7,7 +7,7 @@
 | T-003 | 明确桌面版/Web 版版本号策略（统一还是各自独立），写进 README | **Done 2026-07-28**（独立版本 + 单一来源 + tag 规范，D-013；build 脚本已断言一致性，E-018） | E-003, E-018 |
 | T-004 | 发布流程固化：发布前跑两套测试 + 记录产物 SHA-256 到 EVIDENCE.md | **Done 2026-08-16**（Web v0.4.0 首次完整走通：测试 → WRT 原生构建 → 离线包 → SHA-256 → installer → verify/live smoke，E-030） | E-004, E-030 |
 | T-005 | 写 HTTPS 反向代理部署文档（Caddy/Nginx 前置 + `WEB_COOKIE_SECURE=true`） | **Done 2026-08-15**（`webapp/README.md`「凭据传输」节，含 Caddy/nginx 两版与 `TRUSTED_ORIGINS`） | D-011 |
-| T-006 | 为 `webapp/tests/` 的 live 脚本（live_smoke / live_idrac_readonly / inspect_idrac_network）补一段使用说明 | Open；同目录的 `dev_preview.py` 已于 2026-08-17 在 `webapp/README.md` 有说明，可作为格式参考 | E-016 |
+| T-006 | 为 `tools/live/` 的 live 脚本（live_smoke / live_idrac_readonly / inspect_idrac_network）补一段使用说明 | **Done 2026-12-17**（E-058）：`tools/live/README.md` 覆盖 4 个脚本，`webapp/README.md` 已指向新位置 | E-016, E-058 |
 | T-007 | 治理文件引入 | **Done 2026-07-28** | D-012 |
 | T-008 | 两端前端统一为近黑单色设计语言，删除装饰性元素 | **Done 2026-08-15**（D-014，E-020） | D-014 |
 | T-009 | Web 版遥测历史 SQLite 持久化 + 时间区间查询 | **Done 2026-08-15**（D-015，E-021..E-022） | D-015 |
@@ -25,14 +25,14 @@
 | T-021 | 简化部署：维护者路径与发布路径分离（`deploy_wrt.ps1`）、升级免提问、自动 verify、`/tmp` 用完即删 | **Done 2026-08-19**（D-026, E-038）——但只做了静态验收 | D-026, E-038 |
 | T-022 | 在真机 `192.168.10.2` 上跑一轮 `deploy_wrt.ps1` 验收：源码上传 → WRT 构建 → `--use-local-image` 安装 → 自动 verify → `/tmp` 已清空；再故意让 verify 失败一次，确认回滚真的触发 | Open；这是对生产路由器的写操作，需业主明确授权后执行 | D-026, E-038 |
 | T-023 | 抽出 `r730xd_core/`：协议常量、SDR 解析分类、输出脱敏三块两端共用；不合并 runner | **Done 2026-08-19**（D-027, E-039） | D-027, E-039 |
-| T-024 | 把 `webapp/tests/` 里的 4 个非测试脚本（`live_smoke` / `live_idrac_readonly` / `inspect_idrac_network` / `dev_preview`）挪到 `tools/live/`。现在拦着 `live_smoke.py` 不被 CI 对真机执行的只是一个 `-p "test_*.py"` 参数，一个文件名就能捅穿 | Open；顺带可关闭 T-006 | E-016 |
+| T-024 | 把 `webapp/tests/` 里的 4 个非测试脚本（`live_smoke` / `live_idrac_readonly` / `inspect_idrac_network` / `dev_preview`）挪到 `tools/live/`。现在拦着 `live_smoke.py` 不被 CI 对真机执行的只是一个 `-p "test_*.py"` 参数，一个文件名就能捅穿 | **Done 2026-12-17**（E-057）：4 个脚本已 `git mv` 到 `tools/live/`，`webapp/tests/` 不再含非测试脚本 | E-016, E-057 |
 | T-025 | 桌面 `ui.py` 拆成 `view/cards.py` + `dialogs.py` + `window.py` | Open；纯文件分割，随时可做，刻意排在 core 抽取之后以免文件搬两次家 | D-025 |
 | T-026 | 桌面版补 iDRAC 自动发现（扫描 + 按 MAC 重定位），消除与 Web 版的功能差 | **Done 2026-08-19**（D-028, E-040） | D-028, E-040 |
 | T-027 | `HANDOFF.md:27` 与 `EVIDENCE.md:41` 里写有业主真实 iDRAC MAC，且已推送到公开仓库。MAC 不是凭据、且只在同网段有意义，风险低，但属于环境标识不该进仓库（`.env.example` 用占位符是对的）。D-028 之后任何人都能自己扫描发现，仓库里已无保留必要 | Open；改写历史代价高，建议只做"往后不再新增"，由业主决定是否清理 | D-028 |
 | T-028 | 普通 Linux + Docker 部署文档，并把构建上下文改成仓库根让构建命令可照抄 | **Done 2026-08-19**（D-029, E-041；真机 docker build 验证） | D-029, E-041 |
 | T-029 | 桌面界面自动折叠：窗口变窄先并读数卡、再堆叠两栏，变矮收起事件日志 | **Done 2026-08-19**（D-030, E-042） | D-030, E-042 |
 | T-030 | 扫描范围读真实子网掩码，不再假设 /24；上限提到 512 让 /23 可完整扫描 | **Done 2026-08-19**（D-031, E-043） | D-031, E-043 |
-| T-031 | `install.sh` 把 OpenWrt 判定挪到工具检查之前。现在普通 Linux 用户先撞到第 220 行的 `uci is required`，会以为自己少装了个包，而不是看到第 225 行那句"只支持 OpenWrt"。检查顺序反了，报错把人引向错误方向 | Open；一处挪动，见 docs/DOCKER-GENERIC.md | D-029 |
+| T-031 | `install.sh` 把 OpenWrt 判定挪到工具检查之前。现在普通 Linux 用户先撞到第 220 行的 `uci is required`，会以为自己少装了个包，而不是看到第 225 行那句"只支持 OpenWrt"。检查顺序反了，报错把人引向错误方向 | **Done 2026-12-17**（E-059）：OpenWrt 判定已移到全部工具检查之前，新增 `tests/test_installer_order.py` | D-029, E-059 |
 | T-032 | 桌面默认 iDRAC 地址改为空，配合 D-028 的扫描；README 同步 | **Done 2026-08-20**（D-032, E-044） | D-028, D-032 |
 | T-033 | 外部审计 F13：桌面扫描与按 MAC 重定位在 Tk 主线程跑阻塞命令 | **Done 2026-08-20**（E-045） | E-045 |
 | T-034 | 外部审计 F14 / F6：`verify.sh` 补 `IDRAC_MAC` 检查；D-005 补限定条件 | **Done 2026-08-20**（E-045） | D-005, E-045 |
@@ -48,7 +48,7 @@
 | T-047 | `deploy_wrt.ps1` 版本一致性断言补齐 README.txt，与 bundle 脚本对齐 | **Done 2026-08-20**（提交 `96f77cd`） | D-013, E-045 |
 | T-048 | **编号碰撞记录**：审阅副本与本仓库并行工作，双方都分配了 T-033..T-042 与 E-045，指向不同内容。合并时保留本仓库编号，副本的已完成项改号为 T-043..T-047、其证据行改号为 E-047，原文与提交号均保留。副本的 T-038/T-039/T-040/T-041/T-042 在合并前已由本仓库的 T-037/T-035/T-040/T-033+T-041/T-036 覆盖，不重复建条 | **Done 2026-08-20**（合并 `83198c1`..`c44aa79`） | E-045, E-047 |
 | T-049 | **待业主决策**：桌面 exe 是否拆成独立产品，以及拆到什么程度。现状是同一仓库、目录分离（`r730xd_fan/` 桌面、`webapp/` Web、`r730xd_core/` 共用）。两次询问均未定。选项与代价：**同仓库分目录**（现状，`r730xd_core` 继续共用，改动为零）；**拆成两个 Git 仓库**（真正分家，但 `r730xd_core` 要么复制两份——回到 D-027 刚消灭的分叉——要么发成 pip 包，多养一条发布链路）。**已否决**：用 git 分支承载两个长期产品——分支是给会合并回去或被丢弃的工作用的，两个长期产品各占一条永久分支意味着每个公共修复都要手工做两遍 | Open | D-027 |
-| T-050 | **待业主决策**：是否把桌面离线预览脚本收进仓库（拟为 `tests/dev_preview.py`，与 Web 侧 `webapp/tests/dev_preview.py` 对称）。它灌假数据把界面跑起来、不接触任何 BMC，本轮正是靠它发现了「读数卡挤掉左栏、连接设置掉到折叠线以下」这个测试断言发现不了的问题。目前只在会话临时目录，未入库 | Open | E-037 |
+| T-050 | **待业主决策**：是否把桌面离线预览脚本收进仓库（拟为 `tests/dev_preview.py`，与 Web 侧 `tools/live/dev_preview.py` 对称）。它灌假数据把界面跑起来、不接触任何 BMC，本轮正是靠它发现了「读数卡挤掉左栏、连接设置掉到折叠线以下」这个测试断言发现不了的问题。目前只在会话临时目录，未入库 | Open | E-037 |
 | T-051 | 例行轮换 iDRAC 凭据 | 例行 | D-021 |
 
 关闭任务时把状态改为 Done + 日期，不删除行。
