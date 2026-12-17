@@ -54,6 +54,12 @@ PREVIEW_IDRAC_MAC = "02:00:5e:00:53:01"
 PREVIEW_IDRAC_HOST = "192.168.56.10"
 PREVIEW_DISCOVERY_CIDR = "192.168.56.0/24"
 
+# Every run gets its own private (0700) directory for the fake ARP table and
+# telemetry DB. A fixed path in the shared temp directory could be a symlink
+# planted by another user or collide with a concurrent preview instance.
+PREVIEW_TEMP_DIR = Path(tempfile.mkdtemp(prefix="r730xd-preview-"))
+PREVIEW_ARP_PATH = PREVIEW_TEMP_DIR / "arp"
+
 # Set before importing app: create_app() reads configuration at import/creation
 # time. These values are throwaway and only ever reach the fake backends below.
 os.environ.setdefault("FLASK_SECRET_KEY", "dev-only-secret-" + "0" * 48)
@@ -66,10 +72,9 @@ os.environ["IDRAC_MAC"] = PREVIEW_IDRAC_MAC
 os.environ.setdefault("TELEMETRY_CACHE_TTL", "2")
 os.environ.setdefault("TELEMETRY_SAMPLE_INTERVAL", "10")
 os.environ.setdefault("HISTORY_MAX_SAMPLES", "240")
-# Outside the repo, so a preview run never leaves an untracked database behind.
-os.environ.setdefault(
-    "TELEMETRY_DB_PATH", str(Path(tempfile.gettempdir()) / "r730xd-preview-telemetry.db")
-)
+# Always override, never inherit an operator's real database path. The file
+# lives in this run's private temp directory, outside the repo.
+os.environ["TELEMETRY_DB_PATH"] = str(PREVIEW_TEMP_DIR / "telemetry.db")
 os.environ.setdefault("TELEMETRY_FLUSH_INTERVAL", "2")
 os.environ.setdefault("TELEMETRY_FLUSH_THRESHOLD", "2")
 
@@ -293,15 +298,18 @@ def build_preview_mac_discovery() -> MacAddressDiscovery:
     ``resolve(...)`` still runs the real exact-MAC match path used by the app.
     """
 
-    arp_path = Path(tempfile.gettempdir()) / "r730xd-preview-arp"
-    arp_path.write_text(
-        "IP address       HW type     Flags       HW address            Mask     Device\n"
-        f"{PREVIEW_IDRAC_HOST} 0x1 0x2 {PREVIEW_IDRAC_MAC} * preview0\n",
-        encoding="ascii",
-    )
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(PREVIEW_ARP_PATH, flags, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as handle:
+        handle.write(
+            "IP address       HW type     Flags       HW address            Mask     Device\n"
+            f"{PREVIEW_IDRAC_HOST} 0x1 0x2 {PREVIEW_IDRAC_MAC} * preview0\n"
+        )
     return MacAddressDiscovery(
         PREVIEW_IDRAC_MAC,
-        str(arp_path),
+        str(PREVIEW_ARP_PATH),
         network=PREVIEW_DISCOVERY_CIDR,
         scanner=lambda _network, _timeout: [PREVIEW_IDRAC_HOST],
         sleeper=lambda _seconds: None,
