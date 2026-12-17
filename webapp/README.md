@@ -284,7 +284,9 @@ python3 tools/live/dev_preview.py --port 18601 --alerts
 ```
 
 打开 `http://127.0.0.1:18601`，控制区用 `root` / `devpassword` 解锁。
-`--alerts` 让一个传感器报 Warning，用来检查告警横幅和警告行样式。
+`--alerts` 让一个传感器报 Warning，用来检查告警横幅和警告行样式。脚本只在预览
+进程内注入本地管理的假 MAC（`02:00:5e:00:53:01`）和本地假 ARP/scanner，不读取
+真实配置、不发网络请求；`app.py` 的正式 `IDRAC_MAC` 门禁保持不变。
 
 完整说明（包括默认复现的两个 iDRAC8 firmware 2.70 缺陷）见
 [tools/live/README.md](../tools/live/README.md)。与 `tools/live/live_*.py` 的区别：

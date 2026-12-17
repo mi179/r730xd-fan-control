@@ -75,29 +75,24 @@ Web 实例或 iDRAC，最后一个是不接触硬件的本地预览。**它们�
 - **会不会连真机**：不会。脚本文件头明确写着不接触任何硬件，控制命令会被吞掉。
 - **是不是只读**：本地预览不存在真机只读问题；假后端不会发出真实写操作。
 - **参数与环境变量**：支持 `--port`（默认 `8099`）和 `--alerts`（让 `Exhaust Temp`
-  报 Warning 以检查告警横幅）。脚本会自行填入一次性演示配置，并清掉 `IDRAC_MAC`；
-  目前这会触发 `create_app()` 的必填门禁，导致启动失败（见下方已知问题，T-057）。
+  报 Warning 以检查告警横幅）。不需要预先设置环境变量；脚本直接填入一次性演示
+  配置，并覆盖继承来的 `IDRAC_HOST` / `IDRAC_USER` / `IDRAC_PASSWORD` /
+  `IDRAC_MAC`，不会读取 `.env` 或真实配置。
+  - 预览只注入本地管理的单播假 MAC `02:00:5e:00:53:01` 与假地址
+    `192.168.56.10`，通过 `create_app(mac_discovery=...)` 传入一个
+    `MacAddressDiscovery`：本地假 ARP 行放在系统临时目录，scanner 是返回假地址
+    的纯本地桩，**不打开任何 socket、不读宿主 ARP 表、不发 RMCP 探测**，但身份
+    校验仍走 `resolve()` 的真实精确 MAC 匹配路径。
+  - `webapp/app.py` 的正式 `IDRAC_MAC` 门禁未改动。
   默认还会复现 iDRAC8 firmware 2.70 的两个缺陷：
   `PowerMetrics` 全零而实时功耗正常（E-032），以及 `sdr elist all` 中途崩溃
   （E-031），用于检查降级显示。
 - **密码怎么传**：不需要真实密码；打开页面后控制区用脚本内置的演示账号
   `root` / `devpassword` 解锁。这些值只用于本机假后端。
-- **已知问题（2026-12-17 实测）**：
-  - 在新位置运行 `python tools/live/dev_preview.py --port 18603` 直接失败：
-    `RuntimeError: IDRAC_MAC is required: without it the iDRAC identity cannot be verified before credentials are sent. Set it in .env, or see docs/DOCKER-GENERIC.md.`
-    原因是脚本在导入前清掉 `IDRAC_MAC`，而 `webapp/app.py` 的 `create_app()`
-    要求它，未设置时拒绝启动。
-  - 挪动前也同样起不来：从 `01bacec` 导出并在旧位置
-    `webapp/tests/dev_preview.py` 运行，更早失败，报
-    `ModuleNotFoundError: No module named 'r730xd_core'`。T-024 只修好了 import
-    路径，没有引入这个门禁故障。
-  - 待 T-057 决定修复方案：给预览注入一个文档保留段的假 MAC 并让假后端通过身份
-    校验，或增加预览专用开关。
 - **怎么运行**：
   ```bash
   python3 tools/live/dev_preview.py --port 18601 --alerts
   ```
-  然后打开 `http://127.0.0.1:18601`。**修复前会报上面已知问题里的
-  `RuntimeError`，无法启动。**
+  然后打开 `http://127.0.0.1:18601`。
 - **为什么不能放进 CI**：它是交互式本地预览，会启动常驻 Flask 开发服务器等待人工
   查看，没有断言和退出条件；不是自动化测试。

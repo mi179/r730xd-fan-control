@@ -46,14 +46,23 @@ WEBAPP_ROOT = REPO_ROOT / "webapp"
 sys.path.insert(0, str(WEBAPP_ROOT))
 sys.path.insert(0, str(REPO_ROOT))
 
+# Preview-only identity. 02:00:5e:00:53:01 is locally administered (unicast,
+# bit 1 of the first octet set) and cannot be a real Dell iDRAC NIC. The host
+# and pre-shared password are throwaway values too: override any operator
+# environment so a preview never picks up real configuration.
+PREVIEW_IDRAC_MAC = "02:00:5e:00:53:01"
+PREVIEW_IDRAC_HOST = "192.168.56.10"
+PREVIEW_DISCOVERY_CIDR = "192.168.56.0/24"
+
 # Set before importing app: create_app() reads configuration at import/creation
 # time. These values are throwaway and only ever reach the fake backends below.
 os.environ.setdefault("FLASK_SECRET_KEY", "dev-only-secret-" + "0" * 48)
 os.environ.setdefault("AUTH_MODE", "idrac")
 os.environ.setdefault("REQUIRE_ORIGIN", "false")
-os.environ.setdefault("IDRAC_HOST", "192.0.2.10")
-os.environ.setdefault("IDRAC_USER", "root")
-os.environ.setdefault("IDRAC_PASSWORD", "devpassword")
+os.environ["IDRAC_HOST"] = PREVIEW_IDRAC_HOST
+os.environ["IDRAC_USER"] = "root"
+os.environ["IDRAC_PASSWORD"] = "devpassword"
+os.environ["IDRAC_MAC"] = PREVIEW_IDRAC_MAC
 os.environ.setdefault("TELEMETRY_CACHE_TTL", "2")
 os.environ.setdefault("TELEMETRY_SAMPLE_INTERVAL", "10")
 os.environ.setdefault("HISTORY_MAX_SAMPLES", "240")
@@ -63,10 +72,8 @@ os.environ.setdefault(
 )
 os.environ.setdefault("TELEMETRY_FLUSH_INTERVAL", "2")
 os.environ.setdefault("TELEMETRY_FLUSH_THRESHOLD", "2")
-# MAC discovery would try to read the host ARP table; the fake host has none.
-os.environ.pop("IDRAC_MAC", None)
 
-from app import CommandResult, create_app  # noqa: E402
+from app import CommandResult, MacAddressDiscovery, create_app  # noqa: E402
 
 START = time.monotonic()
 WARN_SENSOR = "Exhaust Temp"
@@ -277,6 +284,30 @@ def build_redfish(with_alerts: bool):
     return fake_redfish
 
 
+def build_preview_mac_discovery() -> MacAddressDiscovery:
+    """Satisfy the real identity check locally, without opening any socket.
+
+    create_app()'s production IDRAC_MAC gate is untouched. The preview injects
+    this MacAddressDiscovery (the same hook tests use), backed by a throwaway
+    ARP row outside the repo and a scanner stub that answers only the fake IP.
+    ``resolve(...)`` still runs the real exact-MAC match path used by the app.
+    """
+
+    arp_path = Path(tempfile.gettempdir()) / "r730xd-preview-arp"
+    arp_path.write_text(
+        "IP address       HW type     Flags       HW address            Mask     Device\n"
+        f"{PREVIEW_IDRAC_HOST} 0x1 0x2 {PREVIEW_IDRAC_MAC} * preview0\n",
+        encoding="ascii",
+    )
+    return MacAddressDiscovery(
+        PREVIEW_IDRAC_MAC,
+        str(arp_path),
+        network=PREVIEW_DISCOVERY_CIDR,
+        scanner=lambda _network, _timeout: [PREVIEW_IDRAC_HOST],
+        sleeper=lambda _seconds: None,
+    )
+
+
 def seed_history(app, minutes: int = 25) -> None:
     """Backfill the deque so the trend chart has something to draw immediately."""
 
@@ -309,7 +340,9 @@ def main() -> None:
     options = parser.parse_args()
 
     app = create_app(
-        ipmi_runner=FakeIpmi(), redfish_get=build_redfish(options.alerts)
+        ipmi_runner=FakeIpmi(),
+        redfish_get=build_redfish(options.alerts),
+        mac_discovery=build_preview_mac_discovery(),
     )
     # Templates are the main thing being iterated on here.
     app.jinja_env.auto_reload = True
