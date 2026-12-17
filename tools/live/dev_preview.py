@@ -21,9 +21,9 @@ for checking the degraded states:
 
 Usage::
 
-    .venv-win/Scripts/python.exe tools/live/dev_preview.py [--port 8099] [--alerts]
+    .venv-win/Scripts/python.exe tools/live/dev_preview.py [--port 18671] [--alerts]
 
-Then open http://127.0.0.1:8099 and unlock the control deck with root /
+Then open http://127.0.0.1:18671 and unlock the control deck with root /
 devpassword. `--alerts` makes one sensor report Warning so the alert banner and
 the warning row styling can be checked.
 """
@@ -339,7 +339,7 @@ def seed_history(app, minutes: int = 25) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--port", type=int, default=8099)
+    parser.add_argument("--port", type=int, default=18671)
     parser.add_argument(
         "--alerts",
         action="store_true",
