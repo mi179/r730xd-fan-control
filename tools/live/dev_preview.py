@@ -21,7 +21,7 @@ for checking the degraded states:
 
 Usage::
 
-    .venv-win/Scripts/python.exe webapp/tests/dev_preview.py [--port 8099] [--alerts]
+    .venv-win/Scripts/python.exe tools/live/dev_preview.py [--port 8099] [--alerts]
 
 Then open http://127.0.0.1:8099 and unlock the control deck with root /
 devpassword. `--alerts` makes one sensor report Warning so the alert banner and
@@ -41,8 +41,10 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-WEBAPP_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
+WEBAPP_ROOT = REPO_ROOT / "webapp"
 sys.path.insert(0, str(WEBAPP_ROOT))
+sys.path.insert(0, str(REPO_ROOT))
 
 # Set before importing app: create_app() reads configuration at import/creation
 # time. These values are throwaway and only ever reach the fake backends below.

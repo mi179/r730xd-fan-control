@@ -35,7 +35,7 @@ def api_error(response: requests.Response) -> str:
 
 
 def main() -> int:
-    env_path = Path(__file__).resolve().parents[1] / ".env"
+    env_path = Path(__file__).resolve().parents[2] / "webapp" / ".env"
     settings = read_env(env_path)
     base_url = os.getenv(
         "R730XD_WEB_URL",

@@ -80,7 +80,7 @@ python3 -m unittest discover -s tests -v
 python3 -m unittest discover -s webapp/tests -p 'test_*.py' -v
 ```
 
-两套都要跑。`webapp/tests/live_*.py` 针对真实部署实例，默认不发送调速命令。
+两套都要跑。`tools/live/live_*.py` 针对真实部署实例，默认不发送调速命令；用法见 `tools/live/README.md`。
 
 ## Verify the project is intact
 
