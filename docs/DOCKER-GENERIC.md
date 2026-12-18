@@ -8,13 +8,14 @@ OpenWrt 的部署走 [webapp/README.md](../webapp/README.md)，那条路有一�
 
 ## 结论先说
 
-**程序不需要任何改动**，镜像是同一个。差别只有三处配置，和**不要运行
-`install.sh`**。
+**程序不需要任何改动**，镜像是同一个。差别在下表这几处：**不要运行 `install.sh`**，
+它顺手做的事要自己做，包括先建好 Docker 网络。
 
 | | OpenWrt | 普通 Linux |
 |---|---|---|
 | 防火墙 | 必须建独立区并放行，`install.sh` 自动做 | **不用管**，Docker 自己管 iptables |
 | `install.sh` | 用它 | **别用**，它会检查 `/etc/openwrt_release` 后直接拒绝 |
+| Docker 网络 | `install.sh` 自动建 | **启动前自己建一次**，见第 5 步 |
 | `IDRAC_ARP_INTERFACE` | `br-lan` | **必须改**，见下面的坑 |
 | `WEB_BIND_ADDRESS` | 路由器的 LAN 地址 | 宿主的 LAN 地址，或 `0.0.0.0` |
 
@@ -125,7 +126,26 @@ sudo docker load < r730xd-fan-web-0.4.1-linux-amd64.tar.gz
 > 实际只有 `webapp/` 的四项和 `r730xd_core/` 进得去——`.venv-win/`、`dist/`、
 > `.git/` 以及 `webapp/secrets/` 里的真实密码都进不来。
 
-### 5. 起来
+### 5. 建 Docker 网络（只做一次）
+
+Compose 文件用的是一个**外部网络** `r730xd-fan-control`，Compose 不会替你建。OpenWrt 上
+由 `install.sh` 自动建，这里要自己来：
+
+```bash
+sudo docker network create --driver bridge \
+  --subnet 172.30.73.0/29 --gateway 172.30.73.1 \
+  --opt com.docker.network.bridge.name=br-r730xd \
+  r730xd-fan-control
+```
+
+**网段照抄，别改。** 容器地址在 Compose 文件里固定成 `172.30.73.2`，换了网段就起不来。
+没建这个网络就启动，会报 `network r730xd-fan-control declared as external, but could not
+be found`。
+
+建好后一直都在，`docker compose down` 不会删它，重启和升级都不用重建。别把其他容器
+接进这个网络。
+
+### 6. 起来
 
 ```bash
 cd /opt/r730xd-fan-web

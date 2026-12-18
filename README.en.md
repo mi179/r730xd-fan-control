@@ -54,7 +54,7 @@ docker build -f webapp/Dockerfile -t r730xd-fan-web:0.4.1 .
 
 Then follow the guide for your host (all in Chinese):
 
-- **Plain Linux host / NAS / VM:** [Docker on generic Linux](docs/DOCKER-GENERIC.md). Watch out: the default `IDRAC_ARP_INTERFACE` is OpenWrt-specific; on plain Linux set it in `.env` to your real NIC name (e.g. `enp3s0`). Leaving it empty falls back to the OpenWrt value and discovery silently fails. Compose also expects an external Docker network named `r730xd-fan-control`; create it first with the command in [webapp/README.md](webapp/README.md).
+- **Plain Linux host / NAS / VM:** [Docker on generic Linux](docs/DOCKER-GENERIC.md). Watch out: the default `IDRAC_ARP_INTERFACE` is OpenWrt-specific; on plain Linux set it in `.env` to your real NIC name (e.g. `enp3s0`). Leaving it empty falls back to the OpenWrt value and discovery silently fails. Compose also expects an external Docker network named `r730xd-fan-control`; create it first with the command in step 5 of the same guide.
 - **Debian / Armbian arm64 mini PC:** [Debian / Armbian deployment](webapp/deploy/debian/README.md).
 - **OpenWrt router:** [webapp/README.md](webapp/README.md). The installer only runs on OpenWrt and sets up a separate firewall zone. The one-command deploy from Windows, `scripts/deploy_wrt.ps1`, targets an example address by default; pass `-WrtHost <router address>`. That one-command script has only been checked statically, not run end to end on real hardware.
 

@@ -54,7 +54,7 @@ docker build -f webapp/Dockerfile -t r730xd-fan-web:0.4.1 .
 
 然后按你的宿主选一份文档往下走：
 
-- **普通 Linux 主机 / NAS / 虚拟机**：[在普通 Linux 上用 Docker 部署](docs/DOCKER-GENERIC.md)。注意文档里的坑：`IDRAC_ARP_INTERFACE` 默认值是 OpenWrt 专用的，普通 Linux 上要在 `.env` 里填你实际的网卡名（比如 `enp3s0`），留空会被当成 OpenWrt 的默认值，自动发现会悄悄失效。另外 Compose 用的是一个外部 Docker 网络 `r730xd-fan-control`，要先按 [webapp/README.md](webapp/README.md) 里的命令建好。
+- **普通 Linux 主机 / NAS / 虚拟机**：[在普通 Linux 上用 Docker 部署](docs/DOCKER-GENERIC.md)。注意文档里的坑：`IDRAC_ARP_INTERFACE` 默认值是 OpenWrt 专用的，普通 Linux 上要在 `.env` 里填你实际的网卡名（比如 `enp3s0`），留空会被当成 OpenWrt 的默认值，自动发现会悄悄失效。另外 Compose 用的是一个外部 Docker 网络 `r730xd-fan-control`，要先建好，命令在同一份文档的第 5 步。
 - **Debian / Armbian arm64 小主机**：[Debian / Armbian 主机部署](webapp/deploy/debian/README.md)。
 - **OpenWrt 路由器**：[webapp/README.md](webapp/README.md)。仓库里的安装脚本只在 OpenWrt 上运行，会配好独立防火墙区；从 Windows 一条命令部署的 `scripts/deploy_wrt.ps1` 默认目标地址只是示例，用 `-WrtHost <路由器地址>` 改掉。这个一条命令部署的脚本目前只做过静态检查，没在真机上完整跑过。
 
