@@ -8,7 +8,7 @@
 - 通读全部治理文件（D-001..D-032 / E-001..E-044 / T-001..T-032）与全部源码、
   部署脚本、测试、CI；结论一律用代码和命令输出复核，不采信文档自述。
 - 实测：桌面 95 项 unittest（Linux 跳过 13 跑 82）、Web 58 项、`ruff check .` 全绿、
-  `scripts/verify_governance.py` OK；副本 HEAD `5fcaf58` 领先公开仓库 13 提交。
+  `scripts/verify_governance.py` OK；副本 HEAD `ee19479` 领先公开仓库 13 提交。
 
 ## 已验证为真的关键声明（抽查）
 
@@ -25,7 +25,7 @@
 ### F1（中，已修）STATUS.md Open risks 被最后提交推翻
 
 `STATUS.md` 声称"没有任何机制阻止桌面产物落后源码再次发生"，但最后提交
-`5fcaf58`（D-032/E-044）恰好加上了 `verify_governance.py` 的产物陈旧检查且
+`ee19479`（D-032/E-044）恰好加上了 `verify_governance.py` 的产物陈旧检查且
 T-019 已 Done。STATUS 的 "Last updated" 未跟上。本次回填。
 
 ### F2（中，已修）webapp/README.md 自相矛盾
@@ -70,7 +70,7 @@ generic Linux 用户自配 compose 漏设 MAC 时，凭据发往未核验主机�
 ### F8（低，已修）deploy_wrt.ps1 断言缺 README.txt
 
 bundle 脚本断言 4 个 payload 文件（E-018），维护者路径只断言 3 个。已补齐
-（提交 `96f77cd`）。
+（提交 `7b3deec`）。
 
 ### F9（中，已修）CPU 读数卡借无关传感器冒充
 
@@ -78,7 +78,7 @@ bundle 脚本断言 4 个 payload 文件（E-018），维护者路径只断言 3
 剩余温度列表第一个（可能是 `DIMM A1 Temp`、`HDD Temp`）显示为"CPU 温度"，违反
 D-025"绝不借用无关传感器凑数"。已收紧为只借用**处理器实体（3.x）的 `Temp`**
 （Dell 对 CPU 二极管温度的真实命名），并补测试锁定 DIMM/HDD 不再冒充
-（提交 `83198c1`，桌面测试 94→95 项）。
+（提交 `6afd5c3`，桌面测试 94→95 项）。
 
 ### F10（撤回）install.sh 地址校验前缀穿透——不成立
 
@@ -110,15 +110,15 @@ D-025"绝不借用无关传感器凑数"。已收紧为只借用**处理器实�
 
 ### F15（提示级，已修）README.txt 两个"4."编号
 
-已修正为 4./5.（提交 `3563f9c`）。
+已修正为 4./5.（提交 `d9842d3`）。
 
 ## 修复提交
 
 | 提交 | 内容 | 关联 |
 |---|---|---|
-| `83198c1` | CPU 槽位兜底收紧 + 测试 | D-025, T-034 |
-| `3563f9c` | README.txt 编号修正 | T-036 |
-| `96f77cd` | deploy_wrt.ps1 断言补齐 | D-013, T-037 |
+| `6afd5c3` | CPU 槽位兜底收紧 + 测试 | D-025, T-034 |
+| `d9842d3` | README.txt 编号修正 | T-036 |
+| `7b3deec` | deploy_wrt.ps1 断言补齐 | D-013, T-037 |
 | 治理文档回填提交 | STATUS / PLAN / webapp README / DESKTOP-USAGE / TASKS / EVIDENCE E-045 / 本文件 | T-033, T-035 |
 
 未修项一律在 `TASKS.md`（T-038..T-041），本文件不重复展开。
