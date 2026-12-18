@@ -10,7 +10,9 @@ Fan control and temperature monitoring for a Dell PowerEdge R730xd through iDRAC
 
 ## Download and install
 
-**There is no ready-made package for the current version yet.** Install from source as described below.
+**OpenWrt routers (x86_64) have a ready-made offline package.** From [release web-v0.4.1](https://github.com/mi179/r730xd-fan-control/releases/tag/web-v0.4.1) download `R730xdFan-Web-Docker-v0.4.1.tar.gz`, its `.sha256` file and `Install-R730xdFan-Web.ps1`, then follow [webapp/README.md](webapp/README.md) (Chinese). This package was rebuilt on 2026-12-18 and includes overheat protection. It was only checked to start in a local VM; it has not been installed on a real router yet.
+
+The desktop app and other systems have no package. Install them from source as described below.
 
 ### Supported systems
 

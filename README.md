@@ -10,7 +10,9 @@
 
 ## 下载和安装
 
-**当前版本暂时没有发布现成的安装包**，请按下面的方式从源码安装。
+**OpenWrt 路由器（x86_64）有现成的离线包**：到 [Releases 的 web-v0.4.1](https://github.com/mi179/r730xd-fan-control/releases/tag/web-v0.4.1) 下载 `R730xdFan-Web-Docker-v0.4.1.tar.gz`、同名 `.sha256` 和 `Install-R730xdFan-Web.ps1`，再按 [webapp/README.md](webapp/README.md) 安装。这个包是 2026-12-18 重新构建的，带过温保护，只在本地虚拟机里检查过能启动，还没在真路由器上装过。
+
+桌面版和其他系统没有安装包，按下面的方式从源码安装。
 
 ### 支持哪些系统
 

@@ -13,3 +13,4 @@ webapp/secrets/
 .codex/
 dist/
 build/
+NEXT-AGENT.md

@@ -27,16 +27,15 @@ OpenWrt 的部署走 [webapp/README.md](../webapp/README.md)，那条路有一�
 `ens18`……**默认值会把所有 ARP 记录都过滤掉，于是自动发现永远找不到 iDRAC，而且
 不会报任何错**——看起来就像"iDRAC 掉线了"。
 
-两种改法，二选一：
+改法：在 `.env` 里填宿主真实的网卡名，选和 iDRAC 同网段的那一张。
 
 ```bash
-# 推荐：留空，等于不按网卡过滤。单网卡的机器这样最省事。
-IDRAC_ARP_INTERFACE=
-
-# 或者填你自己的网卡名。多网卡、想限定只认某一张时用这个。
 ip -4 -o addr show | awk '{print $2, $4}'    # 先查出网卡名
-IDRAC_ARP_INTERFACE=enp3s0
+IDRAC_ARP_INTERFACE=enp3s0                   # 写进 .env，换成你查到的名字
 ```
+
+**不能留空。** Compose 文件里写的是 `${IDRAC_ARP_INTERFACE:-br-lan}`，留空或者删掉
+这一行，都会被换回 `br-lan`，自动发现照样悄悄失效。
 
 ## 步骤
 
@@ -72,8 +71,8 @@ IDRAC_HOST=
 IDRAC_MAC=aa:bb:cc:dd:ee:ff        # 换成你自己 iDRAC 网口的 MAC
 IDRAC_DISCOVERY_CIDR=192.168.1.0/24   # 必须是 RFC1918 私有网段
 
-# ← 这一行就是上面说的坑。留空或填你自己的网卡名。
-IDRAC_ARP_INTERFACE=
+# ← 这一行就是上面说的坑。填你自己的网卡名，不能留空（留空会变回 br-lan）。
+IDRAC_ARP_INTERFACE=enp3s0
 
 IDRAC_USER=root
 ```

@@ -1,7 +1,7 @@
 R730xd Fan Web 0.4.1 — OpenWrt x86_64 离线安装包
 =================================================
 
-这个包不需要联网构建。它已经包含经过实机验证的 linux/amd64 Docker 镜像，
+这个包不需要联网构建。它已经包含构建好的 linux/amd64 Docker 镜像，
 安装过程中只会执行 docker load，不会下载 Alpine、Python、pip 包或 ipmitool。
 
 安装前提
